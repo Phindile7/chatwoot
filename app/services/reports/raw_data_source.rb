@@ -60,32 +60,37 @@ class Reports::RawDataSource < Reports::DataSource
   end
 
   def average_scope
-    scope.reporting_events.where(name: raw_event_name, created_at: range, account_id: account.id)
+    base_scope = account.reporting_events.where(name: raw_event_name, created_at: range, account_id: account.id)
+    apply_dimension_filter(base_scope, :reporting_event)
   end
 
   def count_scope
     case metric.to_s
     when 'conversations_count'
-      scope.conversations.where(account_id: account.id, created_at: range)
+      base_scope = account.conversations.where(account_id: account.id, created_at: range)
+      apply_dimension_filter(base_scope, :conversation)
     when 'incoming_messages_count'
-      scope.messages.where(account_id: account.id, created_at: range).incoming.unscope(:order)
+      base_scope = account.messages.where(account_id: account.id, created_at: range).incoming.unscope(:order)
+      apply_dimension_filter(base_scope, :message)
     when 'outgoing_messages_count'
-      scope.messages.where(account_id: account.id, created_at: range).outgoing.unscope(:order)
+      base_scope = account.messages.where(account_id: account.id, created_at: range).outgoing.unscope(:order)
+      apply_dimension_filter(base_scope, :message)
     else
       reporting_event_count_scope
     end
   end
 
   def reporting_event_count_scope
-    events = scope.reporting_events.where(
+    base_scope = account.reporting_events.where(
       name: raw_event_name,
       account_id: account.id,
       created_at: range
     )
+    base_scope = apply_dimension_filter(base_scope, :reporting_event)
 
-    return events unless raw_count_strategy == :distinct_conversation
+    return base_scope unless raw_count_strategy == :distinct_conversation
 
-    events.joins(:conversation).select(:conversation_id).distinct
+    base_scope.joins(:conversation).select(:conversation_id).distinct
   end
 
   def summary_scope
@@ -152,5 +157,32 @@ class Reports::RawDataSource < Reports::DataSource
 
   def average_value_key
     use_business_hours? ? :value_in_business_hours : :value
+  end
+
+  private
+
+  def apply_dimension_filter(scope, type)
+    case dimension_type
+    when 'inbox'
+      scope.where(inbox_id: dimension_id)
+    when 'agent'
+      case type
+      when :conversation
+        scope.where(assignee_id: dimension_id)
+      when :message, :reporting_event
+        scope.where(user_id: dimension_id)
+      end
+    when 'team'
+      case type
+      when :conversation
+        scope.where(team_id: dimension_id)
+      when :message, :reporting_event
+        scope.joins(:conversation).where(conversations: { team_id: dimension_id })
+      end
+    when 'label'
+      scope.joins(:conversation).joins('join conversation_labels cl on cl.conversation_id = conversations.id').where('cl.label_id = ?', dimension_id)
+    else
+      scope
+    end
   end
 end

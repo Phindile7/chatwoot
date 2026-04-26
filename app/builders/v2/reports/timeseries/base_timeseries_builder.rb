@@ -7,18 +7,7 @@ class V2::Reports::Timeseries::BaseTimeseriesBuilder
   pattr_initialize :account, :params
 
   def scope
-    case dimension_type.to_sym
-    when :account
-      account
-    when :inbox
-      inbox
-    when :agent
-      user
-    when :label
-      label
-    when :team
-      team
-    end
+    account
   end
 
   def data_source
